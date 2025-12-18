@@ -4,6 +4,14 @@ import plotly.express as px
 import json
 import random
 
+# 👇 IMPORT IA : depuis le dossier voisin "services"
+from services.llm import (
+    analyse_tendances,
+    rapport_territoire,
+    comparaison_territoires,
+    chatbot_stats,
+)
+
 # =========================
 # PAGE CONFIG
 # =========================
@@ -20,7 +28,7 @@ st.markdown("## 🏛️ SafeCity Dashboard")
 
 col_period, _ = st.columns([1, 5])
 with col_period:
-    st.selectbox("Période", ["2021", "2022", "2023"])
+    selected_year = st.selectbox("Période", ["2019", "2020", "2021", "2022", "2023"])
 
 st.markdown("---")
 
@@ -64,8 +72,18 @@ with left_col:
     # =========================
     departements = [feat["properties"]["code"] for feat in geojson["features"]]
 
-    fake_values = {
-        dep: random.uniform(0, 10) for dep in departements
+    fake_values = {dep: random.uniform(0, 10) for dep in departements}
+
+    # Résumé de stats simplifié pour l'IA (sera réutilisé à droite)
+    values_list = list(fake_values.values())
+    summary_stats = {
+        "indicateur": selected_indicator,
+        "annee": selected_year,
+        "valeurs_par_departement": fake_values,
+        "valeur_min": min(values_list),
+        "valeur_max": max(values_list),
+        "valeur_moyenne": sum(values_list) / len(values_list),
+        "unite": "taux pour 1 000 habitants (FAUX DATA POUR DEMO)",
     }
 
     # =========================
@@ -93,7 +111,9 @@ with left_col:
 
     st.plotly_chart(fig_map, use_container_width=True)
 
-
+    # =========================
+    # GRAPH EVOLUTION (FAKE)
+    # =========================
     st.markdown("### Graphique évolution")
 
     fig_line = go.Figure()
@@ -116,7 +136,7 @@ with left_col:
 # RIGHT COLUMN
 # =========================
 with right_col:
-    st.markdown("### Statistiques clés")
+    st.markdown("### Statistiques clés (données factices)")
 
     st.metric("Total", "1.2M délits")
     st.metric("Évolution", "+3.2 %")
@@ -124,17 +144,58 @@ with right_col:
 
     st.markdown("---")
 
-    st.markdown("### Analyse IA")
+    st.markdown("### 🤖 Analyse IA des tendances")
 
-    st.info(
-        "Les vols avec violence ont augmenté de 12 % "
-        "en Île-de-France sur la période observée."
-    )
+    # Bouton pour déclencher l'analyse IA à partir des fake_values
+    if st.button("Analyser les tendances avec l'IA", key="btn_analyse_ia"):
+        analyse_text = analyse_tendances(
+            "France métropolitaine (données factices)",
+            summary_stats
+        )
+        st.markdown(analyse_text)
+    else:
+        st.info(
+            "Clique sur le bouton pour générer une analyse IA des tendances "
+            "à partir de la carte et des données simulées."
+        )
+
+    st.markdown("---")
+    st.markdown("### 🧾 Rapport IA synthétique")
+
+    with st.expander("Générer un rapport IA sur l'indicateur sélectionné"):
+        if st.button("Générer le rapport IA", key="btn_rapport_ia"):
+            full_context = {
+                "indicateur": selected_indicator,
+                "annee": selected_year,
+                "valeurs_par_departement": fake_values,
+                "statistiques": summary_stats,
+                "commentaire": "Données purement factices pour démonstration de l'IA.",
+            }
+            rapport_text = rapport_territoire(
+                "France métropolitaine (données factices)",
+                full_context
+            )
+            st.markdown(rapport_text)
 
 # =========================
-# QUESTION AREA
+# QUESTION AREA - CHATBOT IA
 # =========================
 st.markdown("---")
-st.markdown("### 💬 Question")
+st.markdown("### 💬 Assistant IA sur les statistiques")
 
-st.text_input("Quel département a le plus progressé ?")
+question = st.text_input(
+    "Pose une question (ex : Quel département a le plus progressé ?)"
+)
+
+if st.button("Envoyer la question au chatbot", key="btn_chatbot"):
+    if question.strip():
+        chatbot_context = {
+            "description": "Données factices sur la délinquance par département",
+            "annee": selected_year,
+            "indicateur": selected_indicator,
+            "valeurs_par_departement": fake_values,
+        }
+        answer = chatbot_stats(question, chatbot_context)
+        st.markdown(answer)
+    else:
+        st.warning("Merci de saisir une question avant d'envoyer.")
