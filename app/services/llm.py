@@ -5,6 +5,16 @@ from litellm import completion
 from app.config import llm_config
 
 
+def to_json_safe(obj):
+    if isinstance(obj, dict):
+        return {k: to_json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [to_json_safe(v) for v in obj]
+    if hasattr(obj, "item"):  # numpy scalar
+        return obj.item()
+    return obj
+
+
 def _call_llm(
     messages: List[Dict[str, str]],
     model: str | None = None,
@@ -130,11 +140,14 @@ def chatbot_stats(question: str, context: Dict[str, Any]) -> str:
         ),
     }
 
+    safe_context = to_json_safe(context)
+
     user = {
         "role": "user",
         "content": (
             f"Question de l'utilisateur : {question}\n\n"
-            f"Contexte de données (JSON) :\n```json\n{json.dumps(context, ensure_ascii=False)}\n```\n\n"
+            f"Contexte de données (JSON) :\n"
+            f"```json\n{json.dumps(safe_context, ensure_ascii=False)}\n```\n\n"
             "Réponds en français, de manière concise et compréhensible."
         ),
     }

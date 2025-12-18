@@ -1,14 +1,17 @@
 import streamlit as st
-import plotly.graph_objects as go
-import plotly.express as px
+import pandas as pd
 import json
-import random
 
-# 👇 IMPORT IA : depuis le dossier voisin "services"
+# UI charts
+from ui.map import crime_map
+from ui.trends import evolution_chart
+from ui.correlations import crime_poverty_scatter
+from ui.poverty import poverty_bar
+
+# IA
 from services.llm import (
     analyse_tendances,
     rapport_territoire,
-    comparaison_territoires,
     chatbot_stats,
 )
 
@@ -22,33 +25,73 @@ st.set_page_config(
 )
 
 # =========================
+# LOAD DATA
+# =========================
+@st.cache_data
+@st.cache_data
+def load_data():
+    df = pd.read_csv("app/data/processed/crimes_enriched.csv")
+
+    df["Code_departement"] = df["Code_departement"].astype(str).str.zfill(2)
+
+    df["taux_pour_mille"] = (
+        df["taux_pour_mille"]
+        .astype(str)
+        .str.replace(",", ".", regex=False)
+        .astype(float)
+    )
+
+    return df
+
+
+
+@st.cache_data
+def load_geojson():
+    with open("app/data/raw/departements.geojson", "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+df = load_data()
+geojson = load_geojson()
+
+# =========================
 # HEADER
 # =========================
 st.markdown("## 🏛️ SafeCity Dashboard")
 
+available_years = sorted(df["annee"].unique())
+
 col_period, _ = st.columns([1, 5])
 with col_period:
-    selected_year = st.selectbox("Période", ["2019", "2020", "2021", "2022", "2023"])
+    selected_year = st.selectbox(
+        "Période",
+        available_years,
+        index=len(available_years) - 1
+    )
 
 st.markdown("---")
 
 # =========================
 # FILTER BY INDICATOR
 # =========================
-st.markdown("### 🔎 Filtrer par type de crime")
+st.markdown("### Filtrer par type de crime")
+
+indicators = sorted(df["indicateur"].unique())
 
 selected_indicator = st.selectbox(
     "Indicateur",
-    [
-        "Homicides",
-        "Vols de véhicule",
-        "Cambriolages de logement",
-        "Violences physiques intrafamiliales",
-        "Trafic de stupéfiants",
-    ]
+    indicators
 )
 
 st.markdown("---")
+
+# =========================
+# FILTER DATA
+# =========================
+df_filtered = df[
+    (df["annee"] == selected_year)
+    & (df["indicateur"] == selected_indicator)
+]
 
 # =========================
 # MAIN LAYOUT
@@ -59,143 +102,130 @@ left_col, right_col = st.columns([2, 1])
 # LEFT COLUMN
 # =========================
 with left_col:
-    st.markdown("### 🗺️ Carte de France")
+    st.markdown("### Carte de France")
 
-    # =========================
-    # LOAD GEOJSON
-    # =========================
-    with open("app/data/raw/departements.geojson", "r", encoding="utf-8") as f:
-        geojson = json.load(f)
-
-    # =========================
-    # FAKE DATA
-    # =========================
-    departements = [feat["properties"]["code"] for feat in geojson["features"]]
-
-    fake_values = {dep: random.uniform(0, 10) for dep in departements}
-
-    # Résumé de stats simplifié pour l'IA (sera réutilisé à droite)
-    values_list = list(fake_values.values())
-    summary_stats = {
-        "indicateur": selected_indicator,
-        "annee": selected_year,
-        "valeurs_par_departement": fake_values,
-        "valeur_min": min(values_list),
-        "valeur_max": max(values_list),
-        "valeur_moyenne": sum(values_list) / len(values_list),
-        "unite": "taux pour 1 000 habitants (FAUX DATA POUR DEMO)",
-    }
-
-    # =========================
-    # CHOROPLETH MAP
-    # =========================
-    fig_map = px.choropleth(
-        locations=list(fake_values.keys()),
-        geojson=geojson,
-        color=list(fake_values.values()),
-        featureidkey="properties.code",
-        color_continuous_scale="Reds",
-        scope="europe",
-        labels={"color": "Taux (pour 1 000)"}
+    fig_map = crime_map(
+        df_filtered,
+        geojson,
+        value_col="taux_pour_mille",
+        title=f"{selected_indicator} – {selected_year}"
     )
 
-    fig_map.update_geos(
-        fitbounds="locations",
-        visible=False
-    )
-
-    fig_map.update_layout(
-        height=450,
-        margin=dict(l=0, r=0, t=0, b=0)
-    )
-
-    st.plotly_chart(fig_map, use_container_width=True)
+    st.plotly_chart(fig_map, width="stretch")
 
     # =========================
-    # GRAPH EVOLUTION (FAKE)
+    # EVOLUTION TEMPORELLE
     # =========================
-    st.markdown("### Graphique évolution")
+    st.markdown("### Évolution nationale")
 
-    fig_line = go.Figure()
-    fig_line.add_trace(
-        go.Scatter(
-            x=["2019", "2020", "2021", "2022", "2023"],
-            y=[100, 120, 140, 160, 180],
-            mode="lines+markers"
-        )
+    df_trend = (
+        df[df["indicateur"] == selected_indicator]
+        .groupby("annee", as_index=False)["taux_pour_mille"]
+        .mean()
     )
 
-    fig_line.update_layout(
-        height=250,
-        margin=dict(l=0, r=0, t=10, b=0)
+    fig_trend = evolution_chart(
+        df_trend,
+        x="annee",
+        y="taux_pour_mille",
+        title="Évolution moyenne nationale",
+        y_label="Taux pour 1 000 habitants"
     )
 
-    st.plotly_chart(fig_line, use_container_width=True)
+    st.plotly_chart(fig_trend, width="stretch")
+
 
 # =========================
 # RIGHT COLUMN
 # =========================
 with right_col:
-    st.markdown("### Statistiques clés (données factices)")
+    st.markdown("### Statistiques clés")
 
-    st.metric("Total", "1.2M délits")
-    st.metric("Évolution", "+3.2 %")
-    st.metric("Top indicateur", "Vols (45 %)")
+    st.metric(
+        "Taux moyen",
+        f"{df_filtered['taux_pour_mille'].mean():.2f}"
+    )
 
-    st.markdown("---")
+    st.metric(
+        "Taux max",
+        f"{df_filtered['taux_pour_mille'].max():.2f}"
+    )
 
-    st.markdown("### 🤖 Analyse IA des tendances")
+    top_dep = df_filtered.loc[
+        df_filtered["taux_pour_mille"].idxmax()
+    ]["Code_departement"]
 
-    # Bouton pour déclencher l'analyse IA à partir des fake_values
-    if st.button("Analyser les tendances avec l'IA", key="btn_analyse_ia"):
-        analyse_text = analyse_tendances(
-            "France métropolitaine (données factices)",
-            summary_stats
-        )
-        st.markdown(analyse_text)
-    else:
-        st.info(
-            "Clique sur le bouton pour générer une analyse IA des tendances "
-            "à partir de la carte et des données simulées."
-        )
+    st.metric("Département le plus touché", top_dep)
 
     st.markdown("---")
-    st.markdown("### 🧾 Rapport IA synthétique")
 
-    with st.expander("Générer un rapport IA sur l'indicateur sélectionné"):
-        if st.button("Générer le rapport IA", key="btn_rapport_ia"):
-            full_context = {
-                "indicateur": selected_indicator,
-                "annee": selected_year,
-                "valeurs_par_departement": fake_values,
-                "statistiques": summary_stats,
-                "commentaire": "Données purement factices pour démonstration de l'IA.",
-            }
-            rapport_text = rapport_territoire(
-                "France métropolitaine (données factices)",
-                full_context
+    # =========================
+    # IA ANALYSE
+    # =========================
+    st.markdown("### Analyse IA")
+
+    summary_stats = {
+    "annee": int(selected_year),
+    "indicateur": selected_indicator,
+    "taux_moyen": float(df_filtered["taux_pour_mille"].mean()),
+    "taux_max": float(df_filtered["taux_pour_mille"].max()),
+    "taux_min": float(df_filtered["taux_pour_mille"].min()),
+    "taux_pauvrete_moyen": float(df_filtered["taux_pauvrete"].mean()),
+}
+
+
+    if st.button("Analyser avec l'IA"):
+        st.markdown(
+            analyse_tendances(
+                "France métropolitaine",
+                summary_stats
             )
-            st.markdown(rapport_text)
+        )
+    else:
+        st.info("Clique pour générer une analyse automatique.")
 
 # =========================
-# QUESTION AREA - CHATBOT IA
+# POVERTY SECTION
 # =========================
 st.markdown("---")
-st.markdown("### 💬 Assistant IA sur les statistiques")
+st.markdown("## Pauvreté et criminalité")
+
+col1, col2 = st.columns(2)
+
+with col1:
+    fig_poverty = poverty_bar(
+        df_filtered.sort_values("taux_pauvrete", ascending=False).head(15),
+        title="Taux de pauvreté – Top départements"
+    )
+    st.plotly_chart(fig_poverty, width="stretch")
+
+
+with col2:
+    fig_corr = crime_poverty_scatter(
+        df_filtered,
+        crime_col="taux_pour_mille",
+        title="Corrélation pauvreté ↔ criminalité"
+    )
+    st.plotly_chart(fig_corr, width="stretch")
+
+
+# =========================
+# CHATBOT IA
+# =========================
+st.markdown("---")
+st.markdown("### Assistant IA")
 
 question = st.text_input(
-    "Pose une question (ex : Quel département a le plus progressé ?)"
+    "Pose une question sur les statistiques"
 )
 
-if st.button("Envoyer la question au chatbot", key="btn_chatbot"):
+if st.button("Envoyer"):
     if question.strip():
-        chatbot_context = {
-            "description": "Données factices sur la délinquance par département",
+        context = {
             "annee": selected_year,
             "indicateur": selected_indicator,
-            "valeurs_par_departement": fake_values,
+            "stats": summary_stats,
         }
-        answer = chatbot_stats(question, chatbot_context)
-        st.markdown(answer)
+        st.markdown(chatbot_stats(question, context))
     else:
-        st.warning("Merci de saisir une question avant d'envoyer.")
+        st.warning("Merci de saisir une question.")
