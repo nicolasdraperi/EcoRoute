@@ -11,7 +11,7 @@ class LLMConfig:
     default_model: str = os.getenv("LLM_DEFAULT_MODEL", "ollama/mistral")
 
     # Deuxième modèle (pour comparaison, rapport, etc.)
-    alt_model: str = os.getenv("LLM_ALT_MODEL", "ollama/mistral")
+    alt_model: str = os.getenv("LLM_ALT_MODEL", "ollama/llama3")
 
     temperature: float = float(os.getenv("LLM_TEMPERATURE", "0.3"))
     max_tokens: int = int(os.getenv("LLM_MAX_TOKENS", "800"))
